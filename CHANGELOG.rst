@@ -2,6 +2,13 @@
 Changelog for package cyclo_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.3.0 (2026-12-01)
+------------------
+* Added robot and leader diagnostics with live DYNAMIXEL, controller, and sensor status on device maps and lists.
+* Added RealSense and ZED camera diagnostics with live color and depth previews and frame-rate monitoring.
+* Added tactile sensor calibration and Y-series DYNAMIXEL multi-turn clearing.
+* Contributors: Hyungyu Kim
+
 1.2.3 (2026-11-25)
 ------------------
 * Increased the service stop timeout from 10 to 20 seconds, including the stop step before starting or restarting a service.
