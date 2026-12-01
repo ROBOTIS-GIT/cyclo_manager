@@ -21,7 +21,7 @@ PROFILES = {
     'w1': Profile('W1', 'w1_follower', 'w1_follower'),
     'w2': Profile('W2', 'w2_follower', 'w2_follower'),
     'sg2': Profile('SG2', 'ffw_sg2_rev1_follower', 'ffw_sg2_follower'),
-    'bg2': Profile('BG2 rev4', 'ffw_bg2_rev4_follower', 'ffw_bg2_follower'),
+    'bg2': Profile('BG2', 'ffw_bg2_rev4_follower', 'ffw_bg2_follower'),
     'sh5': Profile('SH5', 'ffw_sh5_rev1_follower', 'ffw_sh5_follower', ('robotis_hand_description',)),
     'bh5': Profile('BH5', 'ffw_bh5_rev1_follower', 'ffw_bh5_follower', ('robotis_hand_description',)),
     'a1': Profile('A1 leader', 'ffw_a1_leader', 'ffw_a1_leader'),

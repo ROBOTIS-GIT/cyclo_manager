@@ -28,7 +28,7 @@ returns its ports. Override a system's port with
 `--baud-rate w1_follower=1000000`. These overrides only affect this inspection;
 they do not change the Xacro or write device baud-rate registers. Shared physical
 ports must resolve to the same baud rate. `--inspect` resolves the description
-without opening a port. Profiles include W1/W2, SG2, BG2 rev4, A1/A2,
+without opening a port. Profiles include W1/W2, SG2, BG2, A1/A2,
 and LG2. SH5/BH5 require the installed hand description package to expand their
 URDF. The HX5 hand preflight reads the controller's `Table Sync Enable` register.
 If it is 1, the worker writes 0 to switch to bypass, then verifies the value before
