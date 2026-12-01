@@ -18,12 +18,18 @@
 
 """FastAPI application for s6-overlay agent service management API."""
 
+from contextlib import asynccontextmanager
 import logging
 
 from cyclo_manager.agent import __version__
+from cyclo_manager.agent.camera_diagnostics_process import camera_sessions
+from cyclo_manager.agent.diagnostics_process import sessions
 from cyclo_manager.agent.models import ErrorResponse
-from cyclo_manager.agent.routers import logs, services
-from fastapi import FastAPI, HTTPException
+from cyclo_manager.agent.routers import diagnostics
+from cyclo_manager.agent.routers import logs
+from cyclo_manager.agent.routers import services
+from fastapi import FastAPI
+from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
 # Configure logging
@@ -32,6 +38,18 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
 )
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        try:
+            await camera_sessions.close()
+        finally:
+            await sessions.close()
+
 
 app = FastAPI(
     title='s6 Agent API',
@@ -42,6 +60,7 @@ app = FastAPI(
     s6-overlay services running in the container.
     """,
     version=__version__,
+    lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -62,6 +81,8 @@ async def root():
     """Root endpoint."""
     return {'message': 's6 Agent API', 'version': __version__}
 
+
 # Include routers
 app.include_router(services.router)
 app.include_router(logs.router)
+app.include_router(diagnostics.router)
