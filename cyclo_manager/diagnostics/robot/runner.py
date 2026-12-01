@@ -1,6 +1,5 @@
 """One serial owner per bus, with interleaved discovery and scheduled reads."""
 
-from collections import deque
 import copy
 import math
 from queue import Empty, Full, Queue
@@ -10,7 +9,9 @@ import time
 from cyclo_manager.diagnostics.robot.registers import TEMPERATURES, classify_fields, report_packet_alert, worst_status
 from cyclo_manager.diagnostics.robot.dynamixel_bus import DynamixelBus
 from cyclo_manager.diagnostics.robot.boards import board_registers
-from cyclo_manager.diagnostics.robot.hands import invalidate_hand, is_hand_controller, read_hand
+from cyclo_manager.diagnostics.robot.hands import (
+    TACTILE_FIELDS, TACTILE_MODELS, invalidate_hand, is_hand_controller, read_hand, verify_hand_access,
+)
 from cyclo_manager.diagnostics.robot.calibration import CalibrationPortError, calibrate
 from cyclo_manager.diagnostics.robot.multi_turn import clear_multi_turn
 
@@ -109,7 +110,7 @@ class Runner:
 
     def identify(self, bus_index, device, attempts=1):
         key = (bus_index, device['id'])
-        for _ in range(attempts):
+        for attempt in range(attempts):
             if self.stop.is_set():
                 return False
             try:
@@ -140,7 +141,7 @@ class Runner:
                     for field in device['fields'].values():
                         field.update(status='read_error', message=str(exc))
                     device.pop('sample_activity', None)
-                if self.stop.wait(0.05):
+                if attempt + 1 < attempts and self.stop.wait(0.05):
                     break
         self.retry_at[key] = time.monotonic() + 5
         return False
@@ -224,8 +225,13 @@ class Runner:
         report_packet_alert(device)
 
     def read_device(self, index, device):
-        if device['kind'] == 'dxl':
-            self.read_motor(index, device)
+        if device['kind'] == 'tactile' and device['model_number'] not in TACTILE_MODELS:
+            device.update(health='error' if device['packet_error'] & 0x80 else 'unknown',
+                          message=('Device reported hardware alert; unsupported tactile sensor model'
+                                   if device['packet_error'] & 0x80
+                                   else 'Unsupported tactile sensor model; register reads skipped'))
+        elif device['kind'] in {'dxl', 'tactile'}:
+            self.read_motor(index, device, TACTILE_FIELDS if device['kind'] == 'tactile' else ())
         elif device.get('expected') and device['kind'] in {'sensor', 'controller'}:
             self.read_board(index, device)
             if device['state'] == 'online' and is_hand_controller(device):
@@ -287,56 +293,85 @@ class Runner:
                 failures=0, message=None, packet_error=0))
         self.publish()
 
+    def scheduled_devices(self, bus):
+        """Include accessible hand children without changing the result hierarchy."""
+        devices = [(device, None) for device in bus['devices']]
+        for parent in bus['devices']:
+            hand = parent.get('hand', {})
+            if parent['state'] == 'online' and hand.get('mode') == 'sync_disabled':
+                devices.extend((child, parent) for child in hand['devices']
+                               if child['state'] != 'not_checked')
+        return devices
+
+    def check_device(self, index, device, parent=None, attempts=1):
+        if parent and not verify_hand_access(self, index, parent):
+            return
+        table = self.tables.get((index, device['id']))
+        can_read = (device['state'] == 'online' and device['kind'] in {'dxl', 'tactile'}
+                    and table is not None and bool(field_names(table))
+                    and device.get('expected_model', device.get('model_number')) == device.get('model_number')
+                    and (device['kind'] != 'tactile' or device.get('model_number') in TACTILE_MODELS))
+        if can_read:
+            # Collect alert bits for this acquisition, not earlier cycles.
+            device['packet_error'] = 0
+            self.read_device(index, device)
+        else:
+            if parent:
+                device['access'] = 'direct_probe'
+            if self.identify(index, device, attempts):
+                if parent:
+                    device['access'] = 'direct'
+                self.read_device(index, device)
+        if parent:
+            # A lost controller or changed mode invalidates the child result
+            # before it can be published or used by a calibration command.
+            verify_hand_access(self, index, parent)
+
     def open_bus(self, index, bus):
         """One-shot CLI checks retain three bounded initial PING attempts."""
         self.connect_bus(index, bus)
         for device in bus['devices']:
             if self.stop.is_set():
-                break
-            if self.identify(index, device, attempts=3):
-                self.read_device(index, device)
+                return
+            self.check_device(index, device, attempts=3)
             self.publish()
+        for device, parent in self.scheduled_devices(bus):
+            if self.stop.is_set():
+                return
+            if parent:
+                self.check_device(index, device, parent, attempts=3)
+                self.publish()
 
     def monitor_bus(self, index, bus, interval):
         self.connect_bus(index, bus)
-        pending = deque(bus['devices'])
         next_read = {}
         reads_since_probe = 0
         while not self.stop.is_set():
             self.process_calibrations(index)
             now = time.monotonic()
-            due = [d for d in bus['devices'] if d['state'] == 'online'
+            devices = self.scheduled_devices(bus)
+            due = [(d, p) for d, p in devices if d['state'] == 'online'
                    and next_read.get(d['id'], 0) <= now]
-            retry = [d for d in bus['devices'] if d['state'] == 'offline'
+            retry = [(d, p) for d, p in devices if d['state'] == 'offline'
                      and self.retry_at.get((index, d['id']), 0) <= now]
-            probe = pending[0] if pending else min(retry,
-                key=lambda d: self.retry_at.get((index, d['id']), 0), default=None)
+            probe = next(((d, p) for d, p in devices if d['state'] == 'pending'), None)
+            if probe is None:
+                probe = min(retry, key=lambda entry: self.retry_at.get((index, entry[0]['id']), 0), default=None)
             # Prefer overdue reads, but reserve a probe after four reads so a
             # busy bus cannot indefinitely starve undiscovered/offline devices.
             if due and (probe is None or reads_since_probe < 4):
-                device = min(due, key=lambda d: next_read.get(d['id'], 0))
-                table = self.tables.get((index, device['id']))
-                can_read_motor = (device['kind'] == 'dxl' and table is not None
-                    and device.get('expected_model', device['model_number']) == device['model_number']
-                    and bool(field_names(table)))
-                if can_read_motor:
-                    # Collect alert bits for this acquisition, not earlier cycles.
-                    device['packet_error'] = 0
-                    self.read_motor(index, device)
-                elif self.identify(index, device):
-                    self.read_device(index, device)
+                device, parent = min(due, key=lambda entry: next_read.get(entry[0]['id'], 0))
                 reads_since_probe += 1
             elif probe is not None:
-                device = pending.popleft() if pending else probe
-                if self.identify(index, device):
-                    self.read_device(index, device)
+                device, parent = probe
                 reads_since_probe = 0
             else:
                 deadlines = [next_read.get(d['id'], now) if d['state'] == 'online'
                     else self.retry_at.get((index, d['id']), now + interval)
-                    for d in bus['devices']]
+                    for d, _ in devices]
                 self.stop.wait(max(0.001, min(deadlines, default=now + interval) - now))
                 continue
+            self.check_device(index, device, parent)
             next_read[device['id']] = time.monotonic() + interval
             self.publish()
 

@@ -141,6 +141,11 @@ or nonresponding device gets one PING attempt per turn, with failed devices
 eligible for retry after five seconds. At most four overdue refreshes precede
 the next pending probe, so discovery cannot starve on a busy bus. Known devices
 become eligible for another read one second after their previous check completes.
+Hand DXL and tactile sensors use this same schedule after bypass is confirmed.
+Responding DXL and supported tactile sensors are refreshed with register reads;
+PING is used for identification and recovery after a communication failure.
+Controller access and bypass mode are verified around each hand-device check.
+If either is lost, the hand readings are invalidated until access is restored.
 This is not a guaranteed real-time frequency; shared-bus traffic and timeouts can
 delay reads. A disconnected serial port is closed; restart the diagnostic session
 after reconnecting it. The one-shot CLI retains three initial PING attempts.
