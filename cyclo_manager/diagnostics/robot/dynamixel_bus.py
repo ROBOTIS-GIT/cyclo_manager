@@ -1,20 +1,41 @@
+# Copyright 2026 ROBOTIS CO., LTD.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Author: Hyungyu Kim
+
 """Serial transport with reads and restricted hand diagnostic commands."""
 
 import time
+
 
 class DynamixelBus:
     """Communicate with DYNAMIXEL devices over a serial bus."""
 
     def __init__(self, path, baud):
-        from dynamixel_sdk import PacketHandler, PortHandler
+        from dynamixel_sdk import PacketHandler
+        from dynamixel_sdk import PortHandler
 
         class BoundedPort(PortHandler):
+
             def getCurrentTime(self):
                 return time.monotonic() * 1000
 
             def setPacketTimeout(self, packet_length):
                 super().setPacketTimeout(packet_length)
-                self.packet_timeout = getattr(self, 'clear_timeout_ms', None) or min(self.packet_timeout, 100.0)
+                self.packet_timeout = getattr(self, 'clear_timeout_ms', None) or min(
+                    self.packet_timeout, 100.0
+                )
 
             def setPacketTimeoutMillis(self, milliseconds):
                 super().setPacketTimeoutMillis(min(milliseconds, 1000.0))
@@ -42,7 +63,7 @@ class DynamixelBus:
             raise RuntimeError(self.packet.getTxRxResult(result))
         # Alert means hardware error telemetry must still be read. Lower bits
         # describe an instruction error and do not constitute a valid read.
-        if error & 0x7f:
+        if error & 0x7F:
             raise RuntimeError(self.packet.getRxPacketError(error))
 
     def ping(self, device_id):
@@ -52,7 +73,8 @@ class DynamixelBus:
 
     def read(self, device_id, register):
         data, result, error = self.packet.readTxRx(
-            self.port, device_id, register.address, register.size)
+            self.port, device_id, register.address, register.size
+        )
         self._check(result, error)
         if len(data) != register.size:
             raise RuntimeError('Incomplete register response')

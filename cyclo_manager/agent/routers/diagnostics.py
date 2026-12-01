@@ -1,14 +1,35 @@
+# Copyright 2026 ROBOTIS CO., LTD.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Author: Hyungyu Kim
+
 """Diagnostic execution API. Bringup gating belongs to the Manager UI."""
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, StrictInt, field_validator
-
-from cyclo_manager.agent.diagnostics_process import configuration, sessions, VIEWER_TIMEOUT_SECONDS
 from cyclo_manager.agent.camera_diagnostics_process import camera_sessions
+from cyclo_manager.agent.diagnostics_process import configuration
+from cyclo_manager.agent.diagnostics_process import sessions
+from cyclo_manager.agent.diagnostics_process import VIEWER_TIMEOUT_SECONDS
 from cyclo_manager.diagnostics.robot.profiles import PROFILES
+from fastapi import APIRouter
+from fastapi import HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from pydantic import Field
+from pydantic import field_validator
+from pydantic import StrictInt
 
 router = APIRouter(prefix='/diagnostics', tags=['diagnostics'])
 
@@ -17,7 +38,7 @@ router = APIRouter(prefix='/diagnostics', tags=['diagnostics'])
 async def keep_viewer_alive():
     sessions.keep_viewer_alive()
     camera_sessions.keep_viewer_alive()
-    return dict(timeout=VIEWER_TIMEOUT_SECONDS)
+    return {'timeout': VIEWER_TIMEOUT_SECONDS}
 
 
 @router.post('/cameras/sessions')
@@ -32,7 +53,7 @@ async def start_cameras():
 
 @router.get('/cameras/sessions/current')
 async def current_cameras():
-    return dict(session=camera_sessions.current)
+    return {'session': camera_sessions.current}
 
 
 @router.post('/cameras/sessions/{session_id}/stop')
@@ -44,18 +65,24 @@ async def stop_cameras(session_id: str):
 
 
 @router.get('/cameras/sessions/{session_id}/cameras/{camera_id}/stream')
-async def camera_stream(session_id: str, camera_id: str, view: Literal['color', 'depth'] = 'color'):
+async def camera_stream(
+    session_id: str, camera_id: str, view: Literal['color', 'depth'] = 'color'
+):
     try:
         frames = camera_sessions.camera_stream(session_id, camera_id, view)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return StreamingResponse(frames, media_type='multipart/x-mixed-replace; boundary=frame',
-                             headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+    return StreamingResponse(
+        frames,
+        media_type='multipart/x-mixed-replace; boundary=frame',
+        headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'},
+    )
 
 
 class StartDiagnostic(BaseModel):
+
     profile: str
     ports: dict[str, str] = Field(default_factory=dict)
     baud_rates: dict[str, StrictInt] = Field(default_factory=dict)
@@ -70,21 +97,31 @@ class StartDiagnostic(BaseModel):
     @field_validator('baud_rates')
     @classmethod
     def valid_baud_rates(cls, value):
-        if len(value) > 16 or any(not k or '=' in k or '\x00' in k or len(k) > 128
-                                 or rate <= 0 for k, rate in value.items()):
+        if len(value) > 16 or any(
+            not k or '=' in k or '\x00' in k or len(k) > 128 or rate <= 0
+            for k, rate in value.items()
+        ):
             raise ValueError('Invalid system/baud rate override')
         return value
+
     @field_validator('ports')
     @classmethod
     def valid_ports(cls, value):
-        if len(value) > 16 or any(not k or '=' in k or len(k) > 128
-                                 or not p.startswith('/dev/') or len(p) > 512
-                                 or '\x00' in p for k, p in value.items()):
+        if len(value) > 16 or any(
+            not k
+            or '=' in k
+            or len(k) > 128
+            or not p.startswith('/dev/')
+            or len(p) > 512
+            or '\x00' in p
+            for k, p in value.items()
+        ):
             raise ValueError('Invalid system/port override')
         return value
 
 
 class CalibrateTactile(BaseModel):
+
     model_config = {'extra': 'forbid'}
     system: str = Field(min_length=1, max_length=128)
     controller_id: StrictInt = Field(ge=0, le=252)
@@ -92,6 +129,7 @@ class CalibrateTactile(BaseModel):
 
 
 class ClearMultiTurn(BaseModel):
+
     model_config = {'extra': 'forbid'}
     system: str = Field(min_length=1, max_length=128)
     device_id: StrictInt = Field(ge=0, le=252)
@@ -127,7 +165,7 @@ async def start(request: StartDiagnostic):
 
 @router.get('/sessions/current')
 async def current():
-    return dict(session=sessions.current)
+    return {'session': sessions.current}
 
 
 @router.post('/sessions/{session_id}/stop')
@@ -141,7 +179,9 @@ async def stop(session_id: str):
 @router.post('/sessions/{session_id}/calibrate-tactile')
 async def calibrate_tactile(session_id: str, request: CalibrateTactile):
     try:
-        return await sessions.calibrate_tactile(session_id, request.system, request.controller_id, request.device_id)
+        return await sessions.calibrate_tactile(
+            session_id, request.system, request.controller_id, request.device_id
+        )
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:

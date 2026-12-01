@@ -23,25 +23,24 @@ import logging
 from cyclo_manager import __version__
 from cyclo_manager.lifespan import lifespan
 from cyclo_manager.models import ErrorResponse
-from cyclo_manager.routers import (
-    container,
-    containers,
-    docker,
-    diagnostics,
-    host,
-    record_play,
-    root,
-    ros2,
-    ros2_observation,
-    services,
-    system,
-    terminal,
-    version,
-    websocket_jog,
-    websocket_logs,
-    websocket_ros2,
-)
-from fastapi import FastAPI, HTTPException
+from cyclo_manager.routers import container
+from cyclo_manager.routers import containers
+from cyclo_manager.routers import diagnostics
+from cyclo_manager.routers import docker
+from cyclo_manager.routers import host
+from cyclo_manager.routers import record_play
+from cyclo_manager.routers import root
+from cyclo_manager.routers import ros2
+from cyclo_manager.routers import ros2_observation
+from cyclo_manager.routers import services
+from cyclo_manager.routers import system
+from cyclo_manager.routers import terminal
+from cyclo_manager.routers import version
+from cyclo_manager.routers import websocket_jog
+from cyclo_manager.routers import websocket_logs
+from cyclo_manager.routers import websocket_ros2
+from fastapi import FastAPI
+from fastapi import HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 

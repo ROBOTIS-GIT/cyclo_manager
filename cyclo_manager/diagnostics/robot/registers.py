@@ -1,3 +1,19 @@
+# Copyright 2026 ROBOTIS CO., LTD.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Author: Hyungyu Kim
+
 """Control-table metadata and small, explicit diagnostic conversion rules."""
 
 from dataclasses import dataclass
@@ -7,6 +23,7 @@ import re
 
 @dataclass(frozen=True)
 class Register:
+
     address: int
     size: int
     name: str
@@ -27,26 +44,49 @@ TEMPERATURES = {
     'Present Motor Temperature': 'Motor Temperature Limit',
 }
 Y_ERRORS = {
-    1: 'Over voltage', 2: 'Low voltage', 3: 'Inverter overheating',
-    4: 'Motor overheating', 5: 'Overload', 7: 'Inverter error',
-    9: 'Multi-turn battery warning', 10: 'Battery error',
-    11: 'Magnet error (position lost)', 12: 'Multi-turn IC error',
-    13: 'Encoder error', 14: 'Hall sensor error', 15: 'Calibration error',
-    17: 'Following error', 18: 'Bus watchdog', 19: 'Overspeed', 20: 'Position limit',
+    1: 'Over voltage',
+    2: 'Low voltage',
+    3: 'Inverter overheating',
+    4: 'Motor overheating',
+    5: 'Overload',
+    7: 'Inverter error',
+    9: 'Multi-turn battery warning',
+    10: 'Battery error',
+    11: 'Magnet error (position lost)',
+    12: 'Multi-turn IC error',
+    13: 'Encoder error',
+    14: 'Hall sensor error',
+    15: 'Calibration error',
+    17: 'Following error',
+    18: 'Bus watchdog',
+    19: 'Overspeed',
+    20: 'Position limit',
 }
-X_BITS = {0: 'Input voltage', 2: 'Overheating', 3: 'Motor encoder',
-          4: 'Electrical shock', 5: 'Overload'}
+X_BITS = {
+    0: 'Input voltage',
+    2: 'Overheating',
+    3: 'Motor encoder',
+    4: 'Electrical shock',
+    5: 'Overload',
+}
 TACTILE_BITS = {0: 'Input voltage', 1: 'Barometer', 2: 'Overheating', 4: 'Electrical shock'}
 
 # Supplemental information for installed tables that omit documented fields
 # or units. Never replace an existing definition or overlap another register.
-HAND_EXTRA_REGISTERS = {'Max Voltage Limit': (60, 2), 'Min Voltage Limit': (62, 2),
-                        'Hardware Error Status': (71, 1)}
-VOLTAGE_UNITS = {'hx5_d20_rl': (102, 2, 0.01), 'hx5_d20_rr': (102, 2, 0.01),
-                 'xm335_t323': (144, 2, 0.1)}
+HAND_EXTRA_REGISTERS = {
+    'Max Voltage Limit': (60, 2),
+    'Min Voltage Limit': (62, 2),
+    'Hardware Error Status': (71, 1),
+}
+VOLTAGE_UNITS = {
+    'hx5_d20_rl': (102, 2, 0.01),
+    'hx5_d20_rr': (102, 2, 0.01),
+    'xm335_t323': (144, 2, 0.1),
+}
 
 
 class ModelTable:
+
     def __init__(self, path):
         self.name = Path(path).stem
         units, registers, section = {}, {}, ''
@@ -60,7 +100,12 @@ class ModelTable:
             elif section == '[unit info]':
                 parts = [p.strip() for p in line.split('\t') if p.strip()]
                 if len(parts) == 5 and parts[0] != 'Data Name':
-                    units[parts[0]] = (float(parts[1]), parts[2], parts[3] == 'signed', float(parts[4]))
+                    units[parts[0]] = (
+                        float(parts[1]),
+                        parts[2],
+                        parts[3] == 'signed',
+                        float(parts[4]),
+                    )
             elif section == '[control table]' and re.match(r'^\d+\s', line):
                 address, size, name = re.split(r'\s+', line, maxsplit=2)
                 registers[name] = (int(address), int(size))
@@ -70,14 +115,19 @@ class ModelTable:
         voltage = VOLTAGE_UNITS.get(self.name)
         if voltage and registers.get('Present Input Voltage') == voltage[:2]:
             units.setdefault('Present Input Voltage', (voltage[2], 'V', False, 0.0))
-        if (self.name in {'hx5_d20_rl', 'hx5_d20_rr'}
-                and registers.get('Present Input Voltage') == (102, 2)
-                and registers.get('Table Sync Enable') == (70, 1)):
+        if (
+            self.name in {'hx5_d20_rl', 'hx5_d20_rr'}
+            and registers.get('Present Input Voltage') == (102, 2)
+            and registers.get('Table Sync Enable') == (70, 1)
+        ):
             for name, (address, size) in HAND_EXTRA_REGISTERS.items():
                 if name in self.registers_by_name:
                     continue
-                if any(address < other.address + other.size and other.address < address + size
-                       for entries in self.registers_by_name.values() for other in entries):
+                if any(
+                    address < other.address + other.size and other.address < address + size
+                    for entries in self.registers_by_name.values()
+                    for other in entries
+                ):
                     continue
                 register = Register(address, size, name)
                 registers[name] = (address, size)
@@ -91,21 +141,29 @@ class ModelTable:
                 conversion = (1.0, '°C', False, 0.0)
             if conversion is None and name in {'Min Voltage Limit', 'Max Voltage Limit'}:
                 conversion = units.get('Present Input Voltage')
-            self.registers[name] = Register(address, size, name, *(conversion or (1.0, 'raw', False, 0.0)))
+            self.registers[name] = Register(
+                address, size, name, *(conversion or (1.0, 'raw', False, 0.0))
+            )
 
     def error(self, name, value):
         if not value:
             return 'ok', 'No reported error'
         if name == 'Error Code' and self.name.startswith('ym'):
-            return ('warning' if value == 9 else 'error'), Y_ERRORS.get(value, f'Unknown error 0x{value:X}')
-        if name == 'Hardware Error Status' and (self.name.startswith('x') or self.name == 'hx_sensor_tip'):
+            return ('warning' if value == 9 else 'error'), Y_ERRORS.get(
+                value, f'Unknown error 0x{value:X}'
+            )
+        if name == 'Hardware Error Status' and (
+            self.name.startswith('x') or self.name == 'hx_sensor_tip'
+        ):
             bits = TACTILE_BITS if self.name == 'hx_sensor_tip' else X_BITS
-            return 'error', ', '.join(bits.get(bit, f'Unknown bit {bit}')
-                                     for bit in range(8) if value & (1 << bit))
+            return 'error', ', '.join(
+                bits.get(bit, f'Unknown bit {bit}') for bit in range(8) if value & (1 << bit)
+            )
         return 'error', f'Raw error 0x{value:X} (model-specific decoding unavailable)'
 
 
 class Catalog:
+
     def __init__(self, directory):
         self.directory = Path(directory)
         self.files = {}
@@ -146,22 +204,40 @@ def classify_fields(fields, table, temperature_margin=5.0):
             field['status'], field['message'] = table.error(name, field['raw'])
         elif name == 'Present Input Voltage':
             low, high = fields.get('Min Voltage Limit', {}), fields.get('Max Voltage Limit', {})
-            if field['unit'] != 'V' or any(v.get('status') == 'read_error' or v.get('value') is None
-                                          or v.get('unit') != 'V' for v in (low, high)):
-                field['status'], field['message'] = 'unknown', 'Voltage limits or units unavailable'
+            if field['unit'] != 'V' or any(
+                v.get('status') == 'read_error' or v.get('value') is None or v.get('unit') != 'V'
+                for v in (low, high)
+            ):
+                field['status'], field['message'] = (
+                    'unknown',
+                    'Voltage limits or units unavailable',
+                )
             elif not low['value'] <= field['value'] <= high['value']:
                 field['status'], field['message'] = 'error', 'Outside configured voltage limits'
         elif name in TEMPERATURES:
             limit = fields.get(TEMPERATURES[name], {})
             if limit.get('value') is None or limit.get('status') == 'read_error':
-                field['status'], field['message'] = 'unknown', 'Configured temperature limit unavailable'
+                field['status'], field['message'] = (
+                    'unknown',
+                    'Configured temperature limit unavailable',
+                )
             elif field['value'] >= limit['value']:
-                field['status'], field['message'] = 'error', 'At or above configured temperature limit'
+                field['status'], field['message'] = (
+                    'error',
+                    'At or above configured temperature limit',
+                )
             elif field['value'] >= limit['value'] - temperature_margin:
-                field['status'], field['message'] = 'warning', 'Diagnostic temperature warning margin'
+                field['status'], field['message'] = (
+                    'warning',
+                    'Diagnostic temperature warning margin',
+                )
         statuses.append(field['status'])
     # Error status, voltage and at least one temperature are required for a motor verdict.
-    for names in ({'Hardware Error Status', 'Error Code'}, {'Present Input Voltage'}, set(TEMPERATURES)):
+    for names in (
+        {'Hardware Error Status', 'Error Code'},
+        {'Present Input Voltage'},
+        set(TEMPERATURES),
+    ):
         if not any(fields.get(n, {}).get('value') is not None for n in names):
             statuses.append('unknown')
     return worst_status(statuses)
