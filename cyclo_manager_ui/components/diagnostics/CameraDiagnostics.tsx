@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePolling } from "@/hooks/usePolling";
+import { snapshotTime, updateSnapshotClock, type SnapshotClock } from "@/lib/diagnosticClock";
 import { cameraActive, cameraStreamUrl, getCameraSession, startCameraCheck, stopCameraCheck, type CameraStreamReading, type CameraSession, type CameraView } from "@/lib/cameraDiagnostics";
 import styles from "./diagnostics.module.css";
 
@@ -17,13 +18,27 @@ export default function CameraDiagnostics({ container, visible, viewerReady, bri
   const [selection, setSelection] = useState<{ sessionId: string; cameraId: string } | null>(null);
   const [streamFailure, setStreamFailure] = useState<{ key: string; retryAt: number } | null>(null);
   const [streamView, setStreamView] = useState<CameraView>("color");
-  const [now, setNow] = useState(Date.now() / 1000);
+  const [localNow, setLocalNow] = useState(() => performance.now() / 1000);
+  const [snapshotClock, setSnapshotClock] = useState<SnapshotClock | null>(null);
+  const latestClock = useRef<SnapshotClock | null>(null);
+  const latestSession = useRef<CameraSession | null>(null);
   const active = cameraActive(session);
   function receive(next: CameraSession | null) {
-    setSession(previous => {
-      if (previous && next && (previous.id === next.id ? previous.revision > next.revision : previous.started_at > next.started_at)) return previous;
-      return next && !cameraActive(next) ? { ...next, snapshot: null } : next;
-    });
+    const previous = latestSession.current;
+    if (previous && next && (previous.id === next.id ? previous.revision > next.revision : previous.started_at > next.started_at)) return;
+    const current = next && !cameraActive(next) ? { ...next, snapshot: null } : next;
+    latestSession.current = current;
+    if (current && cameraActive(current) && current.snapshot) {
+      const receivedAt = performance.now() / 1000;
+      latestClock.current = updateSnapshotClock(latestClock.current, current.id,
+        current.snapshot.updated_at, current.snapshot.updated_at, receivedAt);
+      setSnapshotClock(latestClock.current);
+      setLocalNow(receivedAt);
+    } else {
+      latestClock.current = null;
+      setSnapshotClock(null);
+    }
+    setSession(current);
   }
   usePolling(async (isActive, signal) => {
     try {
@@ -31,7 +46,7 @@ export default function CameraDiagnostics({ container, visible, viewerReady, bri
       if (isActive()) { receive(result.session); setConnectionError(null); }
     } catch (e) { if (isActive()) setConnectionError(errorText(e)); }
   }, 1000, { enabled: visible, resetKey: container, skipIfRunning: true });
-  usePolling(() => setNow(Date.now() / 1000), 1000, { enabled: visible });
+  usePolling(() => setLocalNow(performance.now() / 1000), 1000, { enabled: visible });
 
   async function toggle() {
     setBusy(true); setError(null);
@@ -46,6 +61,7 @@ export default function CameraDiagnostics({ container, visible, viewerReady, bri
     finally { setBusy(false); }
   }
   const cameras = active ? session?.snapshot?.cameras ?? [] : [];
+  const now = snapshotTime(snapshotClock, localNow);
   const stale = !!connectionError || (!!session?.snapshot && now - session.snapshot.updated_at > 5);
   const issue = error || connectionError || session?.error || (active ? session?.snapshot?.discovery_errors?.join(" ") : null);
   const emptyMessage = issue
@@ -64,7 +80,7 @@ export default function CameraDiagnostics({ container, visible, viewerReady, bri
   const selectedReading = selected?.streams?.[streamView] ?? (streamView === "color" ? selected : undefined);
   const selectedStatus = selectedReading ? cameraStatus(selectedReading) : null;
   const streamKey = `${session?.id}:${selected?.id ?? selected?.serial}:${streamView}`;
-  const streamFailed = streamFailure?.key === streamKey && now < streamFailure.retryAt;
+  const streamFailed = streamFailure?.key === streamKey && localNow < streamFailure.retryAt;
 
   return <>
     <div className={styles.cameraToolbar}>
@@ -109,7 +125,7 @@ export default function CameraDiagnostics({ container, visible, viewerReady, bri
           // A persistent MJPEG connection receives frames independently of status polling.
           // eslint-disable-next-line @next/next/no-img-element
           ? <img key={streamKey} src={cameraStreamUrl(container, session.id, selected.id ?? selected.serial, streamView)} alt={`${selected.name} · ${selected.serial} live ${streamView} stream`}
-            onError={() => setStreamFailure({ key: streamKey, retryAt: Date.now() / 1000 + 2 })}/>
+            onError={() => setStreamFailure({ key: streamKey, retryAt: performance.now() / 1000 + 2 })}/>
           : <span role={selectedStatus?.status === "communication" ? "alert" : undefined}>
             {streamFailed ? "Reconnecting to the video stream…" : selectedStatus?.message || selected?.error || (active ? "Waiting for a camera stream…" : "Start a check to view the camera stream.")}
           </span>}
