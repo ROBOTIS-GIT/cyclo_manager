@@ -2,6 +2,11 @@
 Changelog for package cyclo_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.3.1 (2026-12-03)
+------------------
+* Fixed false stale-data statuses in robot and camera diagnostics when the robot and browser clocks differ.
+* Contributors: Hyungyu Kim
+
 1.3.0 (2026-12-01)
 ------------------
 * Added robot and leader diagnostics with live DYNAMIXEL, controller, and sensor status on device maps and lists.

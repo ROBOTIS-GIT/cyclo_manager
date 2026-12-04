@@ -11,6 +11,7 @@ import {
 import { getServiceStatus } from "@/lib/api/services";
 import { getSystemProfile } from "@/config/systemProfiles";
 import { usePolling } from "@/hooks/usePolling";
+import { snapshotTime, updateSnapshotClock, type SnapshotClock } from "@/lib/diagnosticClock";
 import { getWebSocketBaseUrl, maintainWebSocket, parseWebSocketMessage, OBSERVER_CONNECTING } from "@/lib/websocketUtils";
 import RobotMap from "./RobotMap";
 import HandMap from "./HandMap";
@@ -57,7 +58,9 @@ export default function DiagnosticsPage({ container }: { container: string }) {
   const [calibrationBusy, setCalibrationBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [calibrationResult, setCalibrationResult] = useState<{ label: string; action: string; result: TactileCalibration } | null>(null);
-  const [now, setNow] = useState(() => Date.now() / 1000);
+  const [localNow, setLocalNow] = useState(() => performance.now() / 1000);
+  const [snapshotClock, setSnapshotClock] = useState<SnapshotClock | null>(null);
+  const latestClock = useRef<SnapshotClock | null>(null);
   const [selection, setSelection] = useState("");
   const [view, setView] = useState<"map" | "list">("map");
   const [mapPart, setMapPart] = useState<"robot" | HandSide>("robot");
@@ -84,6 +87,16 @@ export default function DiagnosticsPage({ container }: { container: string }) {
       ? { ...accepted, snapshot: null, stderr: [], error: accepted.state === "failed" ? accepted.error : null }
       : accepted;
     latestSession.current = current;
+    if (current && diagnosticActive(current) && current.snapshot) {
+      const receivedAt = performance.now() / 1000;
+      latestClock.current = updateSnapshotClock(latestClock.current, current.id,
+        current.snapshot.sequence, current.snapshot.updated_at, receivedAt);
+      setSnapshotClock(latestClock.current);
+      setLocalNow(receivedAt);
+    } else {
+      latestClock.current = null;
+      setSnapshotClock(null);
+    }
     setSession(current);
     if (current && diagnosticActive(current)) {
       setProfile(current.profile);
@@ -137,7 +150,7 @@ export default function DiagnosticsPage({ container }: { container: string }) {
     try { const reason = await checkBringup(); if (isActive()) setBringupBlocked(reason); }
     catch { if (isActive()) setBringupBlocked("Unable to verify bringup status. Check the agent connection."); }
   }, 2000, { enabled: supported, resetKey: container, skipIfRunning: true });
-  usePolling(() => { setNow(Date.now() / 1000); }, 1000);
+  usePolling(() => { setLocalNow(performance.now() / 1000); }, 1000);
 
   useEffect(() => {
     if (!id || !active) return;
@@ -193,6 +206,7 @@ export default function DiagnosticsPage({ container }: { container: string }) {
       : `Unable to load robot configuration: ${unavailableReason || "Robot description is unavailable."}`
     : null;
   const displayedSnapshot = active ? session?.snapshot : null;
+  const now = snapshotTime(snapshotClock, localNow);
   const freshness: Freshness = { live: active };
   const configuration = displayedSnapshot ?? (preview?.profile === selectedProfile ? preview : null);
   const settingsConfiguration = active ? configuration : preview?.profile === selectedProfile ? preview : null;
